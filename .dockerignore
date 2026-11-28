@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/.git
+**/.env*
+**/.siakad-pilot-token*
+**/.sessions
+**/.auth
+**/.task-*
+**/.agy-staff
+**/qr.png
+**/*.log

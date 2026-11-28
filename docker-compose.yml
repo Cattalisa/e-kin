@@ -1,0 +1,115 @@
+# Instalasi demo internal. Semua port yang dipublikasikan terikat ke loopback.
+services:
+  postgres-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-ekinerja_db}
+      POSTGRES_USER: ${DB_USER:-ekinerja}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Jalankan setup-config untuk membuat DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis-queue:
+    image: redis:7.2-alpine
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Jalankan setup-config untuk membuat REDIS_PASSWORD}
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  waha-gateway:
+    image: devlikeapro/waha@sha256:d52ad4f394d2e48eb92d58e0f04924ff6c7621a883d08ff64176479ecd77c9ca
+    restart: unless-stopped
+    shm_size: 1gb
+    ports:
+      - "127.0.0.1:${WAHA_HOST_PORT:-3000}:3000"
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: WEBJS
+      WHATSAPP_RESTART_ALL_SESSIONS: "true"
+      WAHA_DASHBOARD_ENABLED: "true"
+      WAHA_DASHBOARD_USERNAME: ${WAHA_DASHBOARD_USERNAME:-operator}
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?Jalankan setup-config untuk membuat WAHA_DASHBOARD_PASSWORD}
+      WHATSAPP_SWAGGER_USERNAME: ${WAHA_DASHBOARD_USERNAME:-operator}
+      WHATSAPP_SWAGGER_PASSWORD: ${WAHA_DASHBOARD_PASSWORD}
+      WAHA_API_KEY: ${WAHA_API_KEY:?Jalankan setup-config untuk membuat WAHA_API_KEY}
+      WAHA_PRINT_QR: "false"
+      WAHA_LOG_LEVEL: warn
+    volumes:
+      - waha_sessions:/app/.sessions
+    networks: [gateway]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/server/version',{headers:{'X-Api-Key':process.env.WAHA_API_KEY}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api-ingress:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: postgresql://${DB_USER:-ekinerja}:${DB_PASSWORD}@postgres-db:5432/${DB_NAME:-ekinerja_db}
+      REDIS_HOST: redis-queue
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      WAHA_BASE_URL: http://waha-gateway:3000
+      WAHA_API_KEY: ${WAHA_API_KEY}
+      WAHA_WEBHOOK_SECRET: ${WAHA_WEBHOOK_SECRET:?Jalankan setup-config untuk membuat WAHA_WEBHOOK_SECRET}
+      WAHA_ALLOWED_RECIPIENT: ${WAHA_ALLOWED_RECIPIENT:-}
+    networks: [gateway, data]
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+      redis-queue:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  playwright-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    init: true
+    shm_size: 1gb
+    environment:
+      DATABASE_URL: postgresql://${DB_USER:-ekinerja}:${DB_PASSWORD}@postgres-db:5432/${DB_NAME:-ekinerja_db}
+      REDIS_HOST: redis-queue
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      WAHA_BASE_URL: http://waha-gateway:3000
+      WAHA_API_KEY: ${WAHA_API_KEY}
+      WAHA_ALLOWED_RECIPIENT: ${WAHA_ALLOWED_RECIPIENT:-}
+      WORKER_CONCURRENCY: 2
+    networks: [data, gateway]
+    depends_on:
+      api-ingress:
+        condition: service_healthy
+
+networks:
+  gateway:
+  data:
+    internal: true
+volumes:
+  postgres_data:
+  redis_data:
+  waha_sessions:

@@ -1,0 +1,16 @@
+{
+  "version": "1.0.0",
+  "mock": {
+    "login_url": "/mock/login",
+    "inputs": {
+      "username": "input#username",
+      "password": "input#password"
+    },
+    "buttons": {
+      "submit": "button#btn-login"
+    },
+    "indicators": {
+      "success": "div.toast-success"
+    }
+  }
+}

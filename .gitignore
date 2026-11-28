@@ -1,0 +1,32 @@
+# Konfigurasi dan sesi yang dibuat di komputer operator
+.env
+.env.*
+!.env.example
+*.env
+!.env.example
+.siakad-pilot-token*
+.waha/
+.sessions/
+playwright/.auth/
+storage-state*.json
+storageState*.json
+cookies*.json
+*.har
+*.pem
+*.key
+*.p12
+*.pfx
+qr.png
+
+# Dependensi, log, hasil pengujian, dan cadangan lokal
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+*.log
+.agy-staff/
+.task-backups/
+.task-work/
+.task-works/
+.codex-attachments/
